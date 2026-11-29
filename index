@@ -1,0 +1,26 @@
+// Tempel di Google Sheets > Ekstensi > Apps Script, lalu Deploy sebagai Web app (Anyone)
+
+function doGet() {
+  const rows = sheet().getDataRange().getValues().slice(1);
+  const data = rows.filter(r => r[0]).map(r => ({
+    waktu: new Date(r[0]).toISOString(), varian: r[1], jenis: r[2], staff: r[3]
+  }));
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function doPost(e) {
+  const b = JSON.parse(e.postData.contents);
+  sheet().appendRow([new Date(), b.varian, b.jenis, b.staff]);
+  return ContentService.createTextOutput('{"ok":true}').setMimeType(ContentService.MimeType.JSON);
+}
+
+function sheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName('Monitoring');
+  if (!sh) {
+    sh = ss.insertSheet('Monitoring');
+    sh.appendRow(['Waktu', 'Varian', 'Laporan', 'Staff']);
+    sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm');
+  }
+  return sh;
+}
