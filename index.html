@@ -1,26 +1,139 @@
-// Tempel di Google Sheets > Ekstensi > Apps Script, lalu Deploy sebagai Web app (Anyone)
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laporan Adonan Es Krim</title>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#fff6f8;color:#2b2130}
+header{background:#d6336c;color:#fff;padding:14px 16px}
+header h1{margin:0;font-size:19px}
+main{max-width:760px;margin:0 auto;padding:14px}
+.kotak{background:#fff;border:1px solid #f0dde4;border-radius:12px;padding:14px;margin-bottom:14px}
+h2{font-size:16px;margin:0 0 10px}
+label{display:block;font-size:13px;font-weight:600;margin:10px 0 4px}
+select,input{width:100%;box-sizing:border-box;font:inherit;padding:10px;border:1.5px solid #f0dde4;border-radius:8px}
+.pilih{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.pilih button{border:2px solid #f0dde4;background:#fff;border-radius:10px;padding:12px 6px;font:inherit;font-weight:600;cursor:pointer}
+.pilih button.on.baru{border-color:#2f9e44;background:#ebfbee;color:#2f9e44}
+.pilih button.on.stop{border-color:#e03131;background:#fff5f5;color:#e03131}
+.kirim{width:100%;margin-top:14px;padding:12px;border:0;border-radius:10px;background:#d6336c;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.kirim:disabled{opacity:.6}
+.atas{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+.atas h2{margin:0;flex:1}
+.atas select{width:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:8px 6px;border-bottom:1px solid #f0dde4;text-align:left;vertical-align:top}
+th{background:#fdeef3;font-size:12px}
+.tag{font-weight:700;font-size:12px;padding:3px 7px;border-radius:6px;white-space:nowrap}
+.tag.baru{background:#ebfbee;color:#2f9e44}
+.tag.stop{background:#fff5f5;color:#e03131}
+.ket{font-size:12px;color:#7a6b7f}
+.demo{background:#fff3bf;border:1px solid #ffe066;border-radius:8px;padding:8px 10px;font-size:12.5px;margin-bottom:12px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#2b2130;color:#fff;padding:10px 16px;border-radius:10px;display:none}
+</style>
+</head>
+<body>
+<header><h1>🍦 Laporan Adonan Es Krim</h1></header>
+<main>
+  <div class="demo" id="demo" style="display:none">Mode coba — data hanya tersimpan di HP/browser ini.</div>
 
-function doGet() {
-  const rows = sheet().getDataRange().getValues().slice(1);
-  const data = rows.filter(r => r[0]).map(r => ({
-    waktu: new Date(r[0]).toISOString(), varian: r[1], jenis: r[2], staff: r[3]
-  }));
-  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+  <div class="kotak">
+    <h2>Lapor</h2>
+    <div class="pilih">
+      <button type="button" class="baru" data-j="Adonan baru dibuat">✅ Adonan baru dibuat</button>
+      <button type="button" class="stop" data-j="Adonan tidak dipakai lagi">⛔ Adonan tidak dipakai lagi</button>
+    </div>
+    <label>Varian</label>
+    <select id="varian">
+      <option>Vanila</option><option>Coklat</option><option>Stroberi</option>
+    </select>
+    <label>Nama staff</label>
+    <input id="staff" placeholder="Nama kamu">
+    <button class="kirim" id="kirim">Kirim laporan</button>
+  </div>
+
+  <div class="kotak">
+    <div class="atas">
+      <h2>Tabel Monitoring</h2>
+      <select id="filter"><option value="">Semua</option></select>
+    </div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr><th>Tanggal</th><th>Jam</th><th>Varian</th><th>Laporan</th><th>Staff</th></tr></thead>
+        <tbody id="tabel"><tr><td colspan="5">Memuat…</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script>
+// Tempel URL Apps Script (berakhiran /exec). Kosong = mode coba.
+const API_URL = "https://script.google.com/macros/s/AKfycby0FHKwOggy6HTHaGcGL6OcNHnTSCThRpE55Z79hl1hW7OGz30aesLhnxRe7nOzUQDN9g/exec";
+
+const HARI = ["Minggu","Senin","Selasa","Rabu","Kamis","Jumat","Sabtu"];
+const BULAN = ["Jan","Feb","Mar","Apr","Mei","Jun","Jul","Agu","Sep","Okt","Nov","Des"];
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,"0");
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const simpan = (k,v) => { try{ localStorage.setItem(k, JSON.stringify(v)); }catch(e){} };
+const ambil = (k,d) => { try{ return JSON.parse(localStorage.getItem(k)) ?? d; }catch(e){ return d; } };
+
+let jenis = "", data = [];
+$("demo").style.display = API_URL ? "none" : "block";
+$("staff").value = ambil("staff", "");
+$("filter").innerHTML += [...$("varian").options].map(o => `<option>${o.text}</option>`).join("");
+
+document.querySelectorAll(".pilih button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".pilih button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); jenis = b.dataset.j;
+});
+
+async function muat(){
+  try{
+    data = API_URL ? await (await fetch(API_URL + "?t=" + Date.now())).json() : ambil("laporan", []);
+  }catch(e){ toast("Gagal memuat data"); }
+  tampil();
 }
 
-function doPost(e) {
-  const b = JSON.parse(e.postData.contents);
-  sheet().appendRow([new Date(), b.varian, b.jenis, b.staff]);
-  return ContentService.createTextOutput('{"ok":true}').setMimeType(ContentService.MimeType.JSON);
+function tampil(){
+  const f = $("filter").value;
+  const rows = data.filter(r => !f || r.varian === f).slice().reverse();
+  $("tabel").innerHTML = rows.length ? rows.map(r => {
+    const d = new Date(r.waktu);
+    const baru = r.jenis.startsWith("Adonan baru");
+    let ket = "";
+    if (baru){ const b = new Date(d); b.setDate(b.getDate()+1); ket = `<div class="ket">Boleh dipakai s/d ${HARI[b.getDay()]} malam</div>`; }
+    return `<tr>
+      <td>${HARI[d.getDay()]}, ${d.getDate()} ${BULAN[d.getMonth()]}</td>
+      <td>${pad(d.getHours())}:${pad(d.getMinutes())}</td>
+      <td>${esc(r.varian)}</td>
+      <td><span class="tag ${baru ? "baru" : "stop"}">${esc(r.jenis)}</span>${ket}</td>
+      <td>${esc(r.staff)}</td></tr>`;
+  }).join("") : `<tr><td colspan="5">Belum ada laporan.</td></tr>`;
 }
+$("filter").onchange = tampil;
 
-function sheet() {
-  const ss = SpreadsheetApp.getActiveSpreadsheet();
-  let sh = ss.getSheetByName('Monitoring');
-  if (!sh) {
-    sh = ss.insertSheet('Monitoring');
-    sh.appendRow(['Waktu', 'Varian', 'Laporan', 'Staff']);
-    sh.getRange('A:A').setNumberFormat('dd/MM/yyyy HH:mm');
-  }
-  return sh;
-}
+$("kirim").onclick = async () => {
+  const staff = $("staff").value.trim();
+  if (!jenis) return toast("Pilih jenis laporan dulu");
+  if (!staff) return toast("Isi nama staff");
+  const lap = { waktu: new Date().toISOString(), varian: $("varian").value, jenis, staff };
+  $("kirim").disabled = true;
+  try{
+    if (API_URL) await fetch(API_URL, { method: "POST", body: JSON.stringify(lap) });
+    else { const d = ambil("laporan", []); d.push(lap); simpan("laporan", d); }
+    simpan("staff", staff);
+    toast("✅ Laporan terkirim");
+    document.querySelectorAll(".pilih button").forEach(x => x.classList.remove("on")); jenis = "";
+    await muat();
+  }catch(e){ toast("Gagal kirim, coba lagi"); }
+  $("kirim").disabled = false;
+};
+
+let t; function toast(s){ const e = $("toast"); e.textContent = s; e.style.display = "block"; clearTimeout(t); t = setTimeout(() => e.style.display = "none", 2500); }
+muat();
+</script>
+</body>
+</html>
